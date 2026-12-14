@@ -178,6 +178,11 @@ describe('synchronous Host admission contract', () => {
     }
     expect(admit).not.toHaveBeenCalled()
     expect(refusalFor(loopbackRequest(), { isTrustedRequest: () => true, admit: () => ({ rejection: 401 }) })).toBe(401)
+    expect(refusalFor(
+      loopbackRequest(),
+      { isTrustedRequest: () => true, admit: () => { throw new Error('cannot get property "connection.authentication" without inject') } },
+      { authenticate: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    )).toBeUndefined()
     await new Promise(resolve => setImmediate(resolve))
   })
 })
