@@ -31,9 +31,10 @@ import { hostIsLoopback, originIsLoopback } from './loopback.ts'
 /** The narrowly-typed slice of the `connection` service used here. */
 export interface ConnectionLike {
   requestRejection?(request: IncomingMessage): unknown
+  isTrustedRequest?(request: IncomingMessage): unknown
   admit?(request: IncomingMessage):
     | { peer: { principal: { kind: string } } }
-    | { rejection: 401 | 403 }
+    | { rejection: 401 | 403 | 503 }
 }
 
 /** The slice of the Host context this module reads. */
@@ -63,11 +64,22 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
  */
 export function refusalFor(req: IncomingMessage, connection: ConnectionLike | undefined): 401 | 403 | undefined {
   try {
-    if (connection == null || typeof connection.requestRejection !== 'function' || typeof connection.admit !== 'function') return 401
-    const rejection = connection.requestRejection(req)
-    if (rejection !== undefined) {
-      void Promise.resolve(rejection).catch(() => {})
-      return rejection === 401 ? 401 : 403
+    if (connection == null || typeof connection.admit !== 'function') return 401
+    if (connection.requestRejection !== undefined) {
+      if (typeof connection.requestRejection !== 'function') return 401
+      const rejection = connection.requestRejection(req)
+      if (rejection !== undefined) {
+        void Promise.resolve(rejection).catch(() => {})
+        return rejection === 401 ? 401 : 403
+      }
+    } else if (typeof connection.isTrustedRequest === 'function') {
+      const trusted = connection.isTrustedRequest(req)
+      if (trusted !== true) {
+        void Promise.resolve(trusted).catch(() => {})
+        return 403
+      }
+    } else {
+      return 401
     }
     if (!hostIsLoopback(req.headers.host)) return 403
     if (!originIsLoopback(req.headers.origin)) return 403

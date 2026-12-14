@@ -167,4 +167,17 @@ describe('synchronous Host admission contract', () => {
     expect(handler).not.toHaveBeenCalled()
     await new Promise(resolve => setImmediate(resolve))
   })
+
+  it('supports DSH 0.3.0 HostConnectionService isTrustedRequest + admit when requestRejection is absent', async () => {
+    const admit = vi.fn(OWNER.admit!)
+    expect(refusalFor(loopbackRequest(), { isTrustedRequest: () => true, admit })).toBeUndefined()
+    expect(admit).toHaveBeenCalledTimes(1)
+    admit.mockClear()
+    for (const trust of [() => false, () => null, () => 1, () => Promise.resolve(true), () => Promise.reject(new Error('async trust')), () => { throw new Error('broken trust') }]) {
+      expect(refusalFor(loopbackRequest(), { isTrustedRequest: trust as never, admit })).toBe(403)
+    }
+    expect(admit).not.toHaveBeenCalled()
+    expect(refusalFor(loopbackRequest(), { isTrustedRequest: () => true, admit: () => ({ rejection: 401 }) })).toBe(401)
+    await new Promise(resolve => setImmediate(resolve))
+  })
 })
