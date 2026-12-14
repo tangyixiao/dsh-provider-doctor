@@ -31,9 +31,17 @@ import { hostIsLoopback, originIsLoopback } from './loopback.ts'
 /** The narrowly-typed slice of the `connection` service used here. */
 export interface ConnectionLike {
   requestRejection?(request: IncomingMessage): unknown
+  isTrustedRequest?(request: IncomingMessage): unknown
   admit?(request: IncomingMessage):
     | { peer: { principal: { kind: string } } }
-    | { rejection: 401 | 403 }
+    | { rejection: 401 | 403 | 503 }
+}
+
+/** The narrowly-typed slice of DSH 0.3.0+ `connection.authentication` used here. */
+export interface AuthenticationLike {
+  authenticate?(request: IncomingMessage):
+    | { peer: { principal: { kind: string } } }
+    | { rejection: 401 | 403 | 503 }
 }
 
 /** The slice of the Host context this module reads. */
@@ -61,17 +69,49 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
  * @param connection - The connection service, when the host provides one.
  * @returns The status to refuse with, or `undefined` to proceed.
  */
-export function refusalFor(req: IncomingMessage, connection: ConnectionLike | undefined): 401 | 403 | undefined {
+export function refusalFor(
+  req: IncomingMessage,
+  connection: ConnectionLike | undefined,
+  authentication?: AuthenticationLike | undefined,
+): 401 | 403 | undefined {
   try {
-    if (connection == null || typeof connection.requestRejection !== 'function' || typeof connection.admit !== 'function') return 401
-    const rejection = connection.requestRejection(req)
-    if (rejection !== undefined) {
-      void Promise.resolve(rejection).catch(() => {})
-      return rejection === 401 ? 401 : 403
+    if (connection == null || typeof connection.admit !== 'function') return 401
+    let useDsh03Auth = false
+    if (connection.requestRejection !== undefined) {
+      if (typeof connection.requestRejection !== 'function') return 401
+      const rejection = connection.requestRejection(req)
+      if (rejection !== undefined) {
+        void Promise.resolve(rejection).catch(() => {})
+        return rejection === 401 ? 401 : 403
+      }
+    } else if (typeof connection.isTrustedRequest === 'function') {
+      const trusted = connection.isTrustedRequest(req)
+      if (trusted !== true) {
+        void Promise.resolve(trusted).catch(() => {})
+        return 403
+      }
+      useDsh03Auth = true
+    } else {
+      return 401
     }
     if (!hostIsLoopback(req.headers.host)) return 403
     if (!originIsLoopback(req.headers.origin)) return 403
-    const admission = connection.admit(req)
+    let admission: ReturnType<NonNullable<ConnectionLike['admit']>>
+    try {
+      admission = connection.admit(req)
+    } catch (error) {
+      if (
+        useDsh03Auth
+        && error instanceof Error
+        && error.message.includes('connection.authentication')
+        && error.message.includes('without inject')
+        && typeof authentication?.authenticate === 'function'
+      ) {
+        admission = authentication.authenticate(req)
+      } else {
+        throw error
+      }
+    }
     void Promise.resolve(admission).catch(() => {})
     if (admission == null || typeof admission !== 'object' || 'then' in admission) return 403
     if ('rejection' in admission) return admission.rejection === 401 ? 401 : 403
@@ -99,7 +139,16 @@ export function withOwnerAuth(
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     let refusal: 401 | 403 | undefined
-    try { refusal = refusalFor(req, ctx.get('connection')) } catch { refusal = 403 }
+    try {
+      const connection = ctx.get('connection')
+      let authentication: AuthenticationLike | undefined
+      if (connection != null && connection.requestRejection === undefined) {
+        try {
+          authentication = (ctx.get as (service: string) => unknown)('connection.authentication') as AuthenticationLike | undefined
+        } catch {}
+      }
+      refusal = refusalFor(req, connection, authentication)
+    } catch { refusal = 403 }
     if (refusal !== undefined) {
       res.setHeader('Cache-Control', 'no-store')
       sendJson(res, refusal, { error: refusal === 401 ? 'unauthorized' : 'forbidden' })

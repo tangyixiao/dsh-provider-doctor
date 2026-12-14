@@ -9,10 +9,11 @@ import { readFileSync } from 'node:fs'
  * shapes a future host version takes.
  */
 describe('checkEngineRange', () => {
-  it('accepts rc.3 and rc.5 with the shipped runtime requirement and keeps unverified builds out', () => {
+  it('accepts rc.3, rc.5 and 0.3.0-rc.2 with the shipped runtime requirement and keeps unverified builds out', () => {
     const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(checkEngineRange('0.2.2-rc.3', manifest.engines.dsh)).toEqual({ ok: true })
     expect(checkEngineRange('0.2.2-rc.5', manifest.engines.dsh)).toEqual({ ok: true })
+    expect(checkEngineRange('0.3.0-rc.2', manifest.engines.dsh)).toEqual({ ok: true })
     expect(checkEngineRange('0.2.2-rc.2', manifest.engines.dsh)).toEqual({ ok: false, reason: 'out_of_range' })
     expect(checkEngineRange('0.3.0', manifest.engines.dsh)).toEqual({ ok: false, reason: 'out_of_range' })
   })
