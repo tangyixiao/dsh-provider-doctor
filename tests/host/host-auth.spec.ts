@@ -183,6 +183,12 @@ describe('synchronous Host admission contract', () => {
       { isTrustedRequest: () => true, admit: () => { throw new Error('cannot get property "connection.authentication" without inject') } },
       { authenticate: () => ({ peer: { principal: { kind: 'owner' } } }) },
     )).toBeUndefined()
+    // DSH 0.4.0-rc.1 / Cordis 4.3: associated service key uses ':' instead of '.'.
+    expect(refusalFor(
+      loopbackRequest(),
+      { isTrustedRequest: () => true, admit: () => { throw new Error('cannot get property "connection:authentication" without inject') } },
+      { authenticate: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    )).toBeUndefined()
     await new Promise(resolve => setImmediate(resolve))
   })
 })
