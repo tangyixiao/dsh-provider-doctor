@@ -103,7 +103,7 @@ export function refusalFor(
       if (
         useDsh03Auth
         && error instanceof Error
-        && error.message.includes('connection.authentication')
+        && (error.message.includes('connection:authentication') || error.message.includes('connection.authentication'))
         && error.message.includes('without inject')
         && typeof authentication?.authenticate === 'function'
       ) {
@@ -143,9 +143,15 @@ export function withOwnerAuth(
       const connection = ctx.get('connection')
       let authentication: AuthenticationLike | undefined
       if (connection != null && connection.requestRejection === undefined) {
+        const getService = ctx.get as (service: string) => unknown
         try {
-          authentication = (ctx.get as (service: string) => unknown)('connection.authentication') as AuthenticationLike | undefined
+          authentication = getService('connection:authentication') as AuthenticationLike | undefined
         } catch {}
+        if (authentication === undefined) {
+          try {
+            authentication = getService('connection.authentication') as AuthenticationLike | undefined
+          } catch {}
+        }
       }
       refusal = refusalFor(req, connection, authentication)
     } catch { refusal = 403 }
